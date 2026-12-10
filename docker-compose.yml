@@ -1,0 +1,13 @@
+
+services:
+  taskflow:
+    build: .
+    container_name: taskflow-app
+    ports:
+      - "3000:3000"
+    environment:
+      DB_PATH: /app/data/taskflow.db
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped
+
