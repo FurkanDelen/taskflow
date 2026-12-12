@@ -325,3 +325,59 @@ describe("Uygulama log'ları", () => {
     });
 
 });
+
+describe("Demo endpoint'leri", () => {
+
+    test("/api/simulate-error 500 ve JSON hata vermeli", async () => {
+        const response = await request(app).get("/api/simulate-error");
+
+        expect(response.status).toBe(500);
+        expect(response.body.error).toBe("Internal server error");
+    });
+
+    test("/api/simulate-error error log'u yazmalı ve 5xx olarak sayılmalı", async () => {
+        process.env.LOG_LEVEL = "info";
+        const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+        const logSpy = jest.spyOn(console, "log").mockImplementation(() => {});
+
+        try {
+            await request(app).get("/api/simulate-error");
+
+            const errors = errorSpy.mock.calls.map((call) => JSON.parse(call[0]));
+            const failure = errors.find(
+                (e) => e.message === "Request failed with an unexpected error"
+            );
+
+            expect(failure.level).toBe("error");
+            expect(failure.error).toBe("Simulated error for observability demo");
+        } finally {
+            process.env.LOG_LEVEL = "silent";
+            errorSpy.mockRestore();
+            logSpy.mockRestore();
+        }
+
+        const metrics = await request(app).get("/metrics");
+
+        expect(metrics.text).toContain(
+            'taskflow_http_requests_total{method="GET",route="/api/simulate-error",status_code="500"}'
+        );
+    });
+
+    test("/api/simulate-slow istenen süre kadar beklemeli", async () => {
+        const start = Date.now();
+        const response = await request(app).get("/api/simulate-slow?ms=200");
+
+        expect(response.status).toBe(200);
+        expect(response.body.delayMs).toBe(200);
+        expect(Date.now() - start).toBeGreaterThanOrEqual(190);
+    });
+
+    test("/api/simulate-slow süreyi 0-5000 ms arasında sınırlamalı", async () => {
+        const tooLow = await request(app).get("/api/simulate-slow?ms=-50");
+        const notNumber = await request(app).get("/api/simulate-slow?ms=abc");
+
+        expect(tooLow.body.delayMs).toBe(0);
+        expect(notNumber.body.delayMs).toBe(1000);
+    });
+
+});

@@ -23,12 +23,13 @@ It was built as the **ESOF401 Final Project** and demonstrates the following end
 4. [Quick start (Docker Compose)](#quick-start-docker-compose)
 5. [Running without Docker](#running-without-docker)
 6. [API endpoints](#api-endpoints)
-7. [Tests](#tests)
-8. [Monitoring with Prometheus and Grafana](#monitoring-with-prometheus-and-grafana)
-9. [Logging with Loki (bonus)](#logging-with-loki-bonus)
-10. [CI/CD: GitHub Actions](#cicd-github-actions)
-11. [Environment variables](#environment-variables)
-12. [Troubleshooting](#troubleshooting)
+7. [Generating traffic](#generating-traffic)
+8. [Tests](#tests)
+9. [Monitoring with Prometheus and Grafana](#monitoring-with-prometheus-and-grafana)
+10. [Logging with Loki (bonus)](#logging-with-loki-bonus)
+11. [CI/CD: GitHub Actions](#cicd-github-actions)
+12. [Environment variables](#environment-variables)
+13. [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -91,6 +92,7 @@ taskflow/
 │       │   ├── datasources/loki.yml         # Loki data source
 │       │   └── dashboards/dashboards.yml    # Dashboard provider
 │       └── dashboards/taskflow.json         # Ready-made dashboard
+├── scripts/generate-traffic.js  # Sends normal requests and errors for the demo
 ├── data/                      # SQLite database, mounted into the container (contents not committed)
 └── .github/workflows/ci.yml   # CI pipeline
 ```
@@ -165,6 +167,13 @@ The app starts at http://localhost:3000. By default the database is the `taskflo
 | `DELETE` | `/api/tasks/:id` | Deletes a task | `200` `{"message":"Task deleted successfully"}` |
 | `GET` | `/metrics` | Prometheus metrics | `200` text (Prometheus format) |
 
+**Demo endpoints** (they create problems on purpose, so the monitoring and logging tools have something to show):
+
+| Method | Path | Description | Response |
+|---|---|---|---|
+| `GET` | `/api/simulate-error` | Throws an error on purpose: error log, 5xx metric, `TaskFlowHighErrorRate` alert | `500` `{"error":"Internal server error"}` |
+| `GET` | `/api/simulate-slow?ms=1500` | Waits before answering (0-5000 ms, default 1000): response-time panels, `TaskFlowSlowResponses` alert | `200` `{"message":"Slow response finished","delayMs":1500}` |
+
 A task looks like this:
 
 ```json
@@ -216,6 +225,33 @@ Invoke-RestMethod http://localhost:3000/api/tasks
 Invoke-RestMethod -Method Put -Uri http://localhost:3000/api/tasks/1 -ContentType "application/json" -Body '{"completed": true}'
 Invoke-RestMethod -Method Delete -Uri http://localhost:3000/api/tasks/1
 ```
+
+---
+
+## Generating traffic
+
+To see data in the dashboards, logs and alerts, run the traffic generator while the system is running:
+
+```bash
+npm run traffic                                 # 120 seconds (default)
+node scripts/generate-traffic.js --duration 60  # choose the duration in seconds
+```
+
+It sends about 5 requests per second to http://localhost:3000 (change it with `--url`):
+
+| Share | Requests | What you see |
+|---|---|---|
+| ~68% | List, count, create, update, delete tasks, `/health` | `info` logs, request-rate panels |
+| ~15% | Empty title, malformed JSON, unknown task / path (400 / 404) | `warn` logs, 4xx in "requests by status code" |
+| ~10% | `/api/simulate-error` (500) | `error` logs, 5xx error rate, `TaskFlowHighErrorRate` alert |
+| ~7% | `/api/simulate-slow?ms=1500` | p95 / p99 response time, `TaskFlowSlowResponses` alert |
+
+When it finishes, it deletes the tasks it created and prints how many responses it got per status code. After about 1-2 minutes of traffic, `TaskFlowHighErrorRate` and `TaskFlowSlowResponses` become **FIRING** at http://localhost:9090/alerts; they return to normal a few minutes after the traffic stops.
+
+> The generator needs Node.js on your computer. If you only have Docker, run it in a container instead:
+>
+> - Windows / macOS: `docker run --rm -v "${PWD}/scripts:/scripts" node:24-slim node /scripts/generate-traffic.js --url http://host.docker.internal:3000`
+> - Linux: `docker run --rm --network host -v "$PWD/scripts:/scripts" node:24-slim node /scripts/generate-traffic.js`
 
 ---
 
@@ -275,7 +311,7 @@ histogram_quantile(0.95, sum by (le) (rate(taskflow_http_request_duration_second
 | `TaskFlowHighErrorRate` | More than 5% of requests end with a 5xx error | 1 min | warning |
 | `TaskFlowSlowResponses` | p95 response time is above 500 ms | 2 min | warning |
 
-To see `TaskFlowDown` fire, stop the app with `docker compose stop taskflow`, wait about a minute and open http://localhost:9090/alerts. Start it again with `docker compose start taskflow`.
+To see `TaskFlowDown` fire, stop the app with `docker compose stop taskflow`, wait about a minute and open http://localhost:9090/alerts. Start it again with `docker compose start taskflow`. The other two alerts fire while the [traffic generator](#generating-traffic) is running.
 
 ### Grafana dashboard
 
@@ -411,6 +447,7 @@ The app always listens on port **3000**.
 | The Prometheus target is DOWN | Run `docker compose ps` and check that the `taskflow-app` container is running. |
 | Code changes do not show up in Docker | Rebuild the image: `docker compose up -d --build` |
 | `SQLITE_CANTOPEN` / permission error on Linux | The app runs as the `node` user (UID 1000) and must be able to write to `./data`. Give that user ownership: `sudo chown -R 1000:1000 data` |
+| Creating a task returns 500 and the log says `attempt to write a readonly database` (or `Database file is not writable` at startup) | `data/taskflow.db` was created by an older image that ran as `root`. Give the file to the `node` user and restart: `docker compose exec -u root taskflow chown node:node /app/data/taskflow.db` then `docker compose restart taskflow` |
 
 ---
 

@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node app.js",
     "dev": "node app.js",
-    "test": "jest --runInBand"
+    "test": "jest --runInBand",
+    "traffic": "node scripts/generate-traffic.js"
   },
   "keywords": [
     "taskflow",

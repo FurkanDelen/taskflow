@@ -1,4 +1,5 @@
 
+const fs = require("fs");
 const express = require("express");
 const Database = require("better-sqlite3");
 const client = require("prom-client");
@@ -84,6 +85,21 @@ app.use(express.json());
 
 // Veritabanı bağlantısı
 const dbPath = process.env.DB_PATH || "taskflow.db";
+
+// Var olan veritabanı dosyası yazılabilir mi? (Örnek: uygulama eskiden
+// root olarak çalışırken oluşturulmuş bir dosya, "node" kullanıcısı
+// tarafından yazılamaz ve görev ekleme 500 hatası verir.)
+if (dbPath !== ":memory:" && fs.existsSync(dbPath)) {
+    try {
+        fs.accessSync(dbPath, fs.constants.W_OK);
+    } catch {
+        logger.error("Database file is not writable", {
+            dbPath,
+            hint: "Give the app user write access, e.g. docker compose exec -u root taskflow chown node:node /app/data/taskflow.db"
+        });
+    }
+}
+
 const db = new Database(dbPath);
 
 // Görevler tablosunu oluştur
@@ -245,6 +261,35 @@ app.delete("/api/tasks/:id", (req, res) => {
     res.json({
         message: "Task deleted successfully"
     });
+});
+
+// ------------------------------------------------------------
+// Demo endpoint'leri: izleme araçlarında hata ve yavaşlık
+// göstermek için kasıtlı olarak sorun üretirler
+// (scripts/generate-traffic.js bunları kullanır)
+// ------------------------------------------------------------
+
+// 7. Kasıtlı sunucu hatası (500): error log'u, 5xx metriği ve
+//    TaskFlowHighErrorRate alarmını göstermek için
+app.get("/api/simulate-error", (req, res) => {
+    throw new Error("Simulated error for observability demo");
+});
+
+// 8. Kasıtlı yavaş cevap: cevap süresi grafiklerini ve
+//    TaskFlowSlowResponses alarmını göstermek için
+//    Örnek: /api/simulate-slow?ms=1500 (0 - 5000 ms arası, varsayılan 1000)
+app.get("/api/simulate-slow", (req, res) => {
+    const requested = Number(req.query.ms ?? 1000);
+    const delayMs = Number.isFinite(requested)
+        ? Math.min(Math.max(requested, 0), 5000)
+        : 1000;
+
+    setTimeout(() => {
+        res.json({
+            message: "Slow response finished",
+            delayMs
+        });
+    }, delayMs);
 });
 
 // Bilinmeyen adresler için JSON 404 cevabı
