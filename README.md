@@ -19,17 +19,20 @@ It was built as the **ESOF401 Final Project** and demonstrates the following end
 
 1. [Tech stack](#tech-stack)
 2. [Architecture](#architecture)
-3. [Project structure](#project-structure)
-4. [Quick start (Docker Compose)](#quick-start-docker-compose)
-5. [Running without Docker](#running-without-docker)
-6. [API endpoints](#api-endpoints)
-7. [Generating traffic](#generating-traffic)
-8. [Tests](#tests)
-9. [Monitoring with Prometheus and Grafana](#monitoring-with-prometheus-and-grafana)
-10. [Logging with Loki (bonus)](#logging-with-loki-bonus)
-11. [CI/CD: GitHub Actions](#cicd-github-actions)
-12. [Environment variables](#environment-variables)
-13. [Troubleshooting](#troubleshooting)
+3. [Why these tools](#why-these-tools)
+4. [Project structure](#project-structure)
+5. [Quick start (Docker Compose)](#quick-start-docker-compose)
+6. [Running without Docker](#running-without-docker)
+7. [API endpoints](#api-endpoints)
+8. [Generating traffic](#generating-traffic)
+9. [Tests](#tests)
+10. [Monitoring with Prometheus and Grafana](#monitoring-with-prometheus-and-grafana)
+11. [Logging with Loki (bonus)](#logging-with-loki-bonus)
+12. [CI/CD: GitHub Actions](#cicd-github-actions)
+13. [Environment variables](#environment-variables)
+14. [Troubleshooting](#troubleshooting)
+
+The most important lines of every configuration file are explained in **[docs/CONFIGURATION.md](docs/CONFIGURATION.md)**.
 
 ---
 
@@ -70,6 +73,27 @@ flowchart LR
 
 ---
 
+## Why these tools
+
+The assignment asks for 3 tools from 3 different phases, plus an optional 4th tool for a bonus. TaskFlow uses:
+
+| Phase | Chosen tool | Alternative in the list |
+|---|---|---|
+| Packaging | **Docker + Docker Compose** | Podman |
+| Deployment (CI/CD) | **GitHub Actions** | Jenkins |
+| Monitoring | **Prometheus + Grafana** | (only option in the list; compared with ELK below) |
+| Logging (bonus) | **Grafana Loki** (with Grafana Alloy) | ELK Stack, Graylog Open |
+
+**Docker vs. Podman.** Docker is the most widely used container tool, runs on Windows through Docker Desktop and is already installed on GitHub Actions runners, so the same image is built locally and in CI. Docker Compose starts the app and all four tools with one command. Podman is daemonless and rootless, but its Compose support on Windows is less mature and there are fewer tutorials.
+
+**GitHub Actions vs. Jenkins.** The code is already on GitHub, and GitHub Actions is free for public repositories with hosted runners, so there is no server to install, secure or keep running. The pipeline is a YAML file in the repository and can push to GitHub Container Registry with the built-in `GITHUB_TOKEN`, with no stored secrets. Jenkins is very flexible but needs its own server, plugins and more RAM, which is a lot of extra work for a small project.
+
+**Prometheus + Grafana.** Prometheus pulls metrics from a simple `/metrics` endpoint, the `prom-client` library adds it to Express in a few lines, and PromQL makes rates and percentiles (p95) easy. Grafana shows those metrics on a dashboard that is stored as code (provisioning), and the same Grafana also shows the Loki logs. Collecting metrics with the ELK Stack (Metricbeat + Elasticsearch) would also work, but it is much heavier and is mainly designed for logs.
+
+**Loki vs. ELK and Graylog.** Loki indexes only a few labels (`service`, `level`) instead of every word, so it needs far less memory and disk than Elasticsearch; the whole stack runs comfortably on an 8 GB laptop (the assignment recommends 16 GB for ELK or Graylog). Logs are viewed in the same Grafana as the metrics, and LogQL looks like PromQL, so there is only one tool and one query style to learn. **Grafana Alloy** collects the logs because Promtail, Loki's older collector, is deprecated and Alloy is its official replacement. Tracing with Jaeger was not chosen, because structured logs were required anyway and Loki builds directly on them.
+
+---
+
 ## Project structure
 
 ```text
@@ -93,6 +117,7 @@ taskflow/
 │       │   └── dashboards/dashboards.yml    # Dashboard provider
 │       └── dashboards/taskflow.json         # Ready-made dashboard
 ├── scripts/generate-traffic.js  # Sends normal requests and errors for the demo
+├── docs/CONFIGURATION.md      # Key configuration lines explained, tool by tool
 ├── data/                      # SQLite database, mounted into the container (contents not committed)
 └── .github/workflows/ci.yml   # CI pipeline
 ```
