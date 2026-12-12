@@ -1,6 +1,6 @@
 {
   "uid": "taskflow",
-  "title": "TaskFlow - Uygulama İzleme",
+  "title": "TaskFlow - Uygulama İzleme | Furkan Delen (20222022401)",
   "description": "TaskFlow API için HTTP trafiği, hata oranı, cevap süresi ve Node.js kaynak kullanımı",
   "tags": [
     "taskflow",

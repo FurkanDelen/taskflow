@@ -4,6 +4,9 @@
 // Test bitince bu veritabanı kendiliğinden yok olur.
 process.env.DB_PATH = ":memory:";
 
+// Test çıktısı log'larla dolmasın (log testleri bunu geçici olarak açar)
+process.env.LOG_LEVEL = "silent";
+
 const request = require("supertest");
 const app = require("./app");
 
@@ -272,6 +275,53 @@ describe("Prometheus metrikleri (/metrics)", () => {
         const response = await request(app).get("/metrics");
 
         expect(response.text).not.toContain('route="/metrics"');
+    });
+
+});
+
+describe("Uygulama log'ları", () => {
+
+    // Log'ları yakalamak için console.log ve console.error'ı dinliyoruz
+    let logSpy;
+    let errorSpy;
+
+    beforeEach(() => {
+        process.env.LOG_LEVEL = "info";
+        logSpy = jest.spyOn(console, "log").mockImplementation(() => {});
+        errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+        process.env.LOG_LEVEL = "silent";
+        logSpy.mockRestore();
+        errorSpy.mockRestore();
+    });
+
+    // Yakalanan satırları JSON olarak geri çevir
+    const loggedEntries = () =>
+        [...logSpy.mock.calls, ...errorSpy.mock.calls]
+            .map((call) => JSON.parse(call[0]));
+
+    test("Görev oluşturunca 'Task created' info log'u yazılmalı", async () => {
+        const task = await createTask("Log testi");
+
+        const entry = loggedEntries().find((e) => e.message === "Task created");
+
+        expect(entry.level).toBe("info");
+        expect(entry.taskId).toBe(task.id);
+        expect(entry.student_id).toBe("20222022401");
+    });
+
+    test("404 cevabı warn seviyesinde HTTP log'u üretmeli", async () => {
+        await request(app).get("/boyle-bir-adres-yok");
+
+        const entry = loggedEntries().find(
+            (e) => e.message === "HTTP request completed" && e.status === 404
+        );
+
+        expect(entry.level).toBe("warn");
+        expect(entry.route).toBe("unmatched");
+        expect(typeof entry.duration_ms).toBe("number");
     });
 
 });

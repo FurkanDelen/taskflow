@@ -36,7 +36,7 @@ WORKDIR /app
 COPY --from=deps --chown=node:node /app/node_modules ./node_modules
 
 # Uygulamayı kopyala
-COPY --chown=node:node package.json app.js ./
+COPY --chown=node:node package.json app.js logger.js ./
 
 # Veritabanı klasörünü oluştur ve "node" kullanıcısına ver
 RUN mkdir -p /app/data && chown node:node /app/data

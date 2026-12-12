@@ -2,6 +2,7 @@
 const express = require("express");
 const Database = require("better-sqlite3");
 const client = require("prom-client");
+const logger = require("./logger");
 
 const app = express();
 const PORT = 3000;
@@ -54,6 +55,26 @@ app.use((req, res, next) => {
 
         httpRequestsTotal.inc(labels);
         httpRequestDuration.observe(labels, duration);
+
+        // Her isteği log'la: seviye cevap koduna göre seçilir
+        // 5xx = error, 4xx = warn, diğerleri = info
+        // (/health, Docker HEALTHCHECK'i yüzünden sık çağrılır: sadece debug)
+        let level = "info";
+        if (res.statusCode >= 500) {
+            level = "error";
+        } else if (res.statusCode >= 400) {
+            level = "warn";
+        } else if (req.path === "/health") {
+            level = "debug";
+        }
+
+        logger[level]("HTTP request completed", {
+            method: req.method,
+            path: req.originalUrl,
+            route,
+            status: res.statusCode,
+            duration_ms: Math.round(duration * 1000 * 100) / 100
+        });
     });
 
     next();
@@ -73,6 +94,8 @@ db.exec(`
         completed INTEGER DEFAULT 0
     )
 `);
+
+logger.info("Database ready", { dbPath });
 
 // Veritabanı sorguları
 const getAllTasks = db.prepare("SELECT * FROM tasks");
@@ -103,6 +126,7 @@ app.get("/metrics", async (req, res) => {
         res.set("Content-Type", register.contentType);
         res.end(await register.metrics());
     } catch (error) {
+        logger.error("Could not generate metrics", { error: error.message });
         res.status(500).send("Could not generate metrics");
     }
 });
@@ -131,6 +155,9 @@ app.post("/api/tasks", (req, res) => {
     const { title } = req.body ?? {};
 
     if (!title || typeof title !== "string" || !title.trim()) {
+        logger.warn("Task creation rejected: invalid title", {
+            titleType: typeof title
+        });
         return res.status(400).json({
             error: "Valid task title is required"
         });
@@ -138,6 +165,8 @@ app.post("/api/tasks", (req, res) => {
 
     const result = addTask.run(title.trim());
     const newTask = getTaskById.get(result.lastInsertRowid);
+
+    logger.info("Task created", { taskId: newTask.id, title: newTask.title });
 
     res.status(201).json(newTask);
 });
@@ -150,6 +179,7 @@ app.put("/api/tasks/:id", (req, res) => {
     const task = getTaskById.get(id);
 
     if (!task) {
+        logger.warn("Task update failed: task not found", { taskId: req.params.id });
         return res.status(404).json({
             error: "Task not found"
         });
@@ -159,6 +189,7 @@ app.put("/api/tasks/:id", (req, res) => {
         title !== undefined &&
         (typeof title !== "string" || !title.trim())
     ) {
+        logger.warn("Task update rejected: invalid title", { taskId: id });
         return res.status(400).json({
             error: "Valid task title is required"
         });
@@ -168,6 +199,9 @@ app.put("/api/tasks/:id", (req, res) => {
         completed !== undefined &&
         typeof completed !== "boolean"
     ) {
+        logger.warn("Task update rejected: completed must be boolean", {
+            taskId: id
+        });
         return res.status(400).json({
             error: "Completed must be true or false"
         });
@@ -183,6 +217,12 @@ app.put("/api/tasks/:id", (req, res) => {
 
     updateTask.run(newTitle, newCompleted, id);
 
+    logger.info("Task updated", {
+        taskId: id,
+        title: newTitle,
+        completed: newCompleted === 1
+    });
+
     res.json(getTaskById.get(id));
 });
 
@@ -192,12 +232,15 @@ app.delete("/api/tasks/:id", (req, res) => {
     const task = getTaskById.get(id);
 
     if (!task) {
+        logger.warn("Task delete failed: task not found", { taskId: req.params.id });
         return res.status(404).json({
             error: "Task not found"
         });
     }
 
     deleteTask.run(id);
+
+    logger.info("Task deleted", { taskId: id });
 
     res.json({
         message: "Task deleted successfully"
@@ -216,14 +259,20 @@ app.use((req, res) => {
 app.use((err, req, res, next) => {
     // Bozuk JSON gövdesi gönderildiğinde
     if (err.type === "entity.parse.failed") {
+        logger.warn("Invalid JSON in request body", { path: req.originalUrl });
         return res.status(400).json({
             error: "Invalid JSON in request body"
         });
     }
 
-    console.error(err);
-
     const status = err.status || err.statusCode || 500;
+
+    logger.error("Request failed with an unexpected error", {
+        path: req.originalUrl,
+        status,
+        error: err.message,
+        stack: err.stack
+    });
 
     res.status(status).json({
         error: status === 500 ? "Internal server error" : err.message
@@ -232,9 +281,27 @@ app.use((err, req, res, next) => {
 
 // Sunucuyu doğrudan çalıştırıldığında başlat
 if (require.main === module) {
-    app.listen(PORT, () => {
-        console.log(`TaskFlow server running at http://localhost:${PORT}`);
+    const server = app.listen(PORT, () => {
+        logger.info("TaskFlow server started", {
+            port: PORT,
+            url: `http://localhost:${PORT}`,
+            author: "Furkan Delen"
+        });
     });
+
+    // "docker stop" SIGTERM gönderir: bağlantıları ve veritabanını
+    // düzgünce kapatıp çık (yoksa Docker 10 sn bekleyip zorla kapatır)
+    const shutdown = (signal) => {
+        logger.info("Shutting down", { signal });
+        server.close(() => {
+            db.close();
+            logger.info("Server stopped");
+            process.exit(0);
+        });
+    };
+
+    process.on("SIGTERM", () => shutdown("SIGTERM"));
+    process.on("SIGINT", () => shutdown("SIGINT"));
 }
 
 // Testlerin uygulamayı kullanabilmesi için dışa aktar

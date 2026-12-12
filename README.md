@@ -101,7 +101,7 @@ This starts three services together:
 | Prometheus | http://localhost:9090/targets | The `taskflow` target should be **UP** |
 | Grafana | http://localhost:3001 | User: `admin`, password: `admin` (you are asked to change it on first login) |
 
-To open the dashboard in Grafana: **Dashboards → TaskFlow → TaskFlow - Uygulama İzleme** ("Application Monitoring").
+To open the dashboard in Grafana: **Dashboards → TaskFlow → TaskFlow - Uygulama İzleme | Furkan Delen (20222022401)** ("Application Monitoring").
 
 To stop:
 
@@ -252,7 +252,7 @@ histogram_quantile(0.95, sum by (le) (rate(taskflow_http_request_duration_second
 On startup Grafana reads the `monitoring/grafana/provisioning` folder, so:
 
 - The **Prometheus data source** is added automatically (`http://prometheus:9090`).
-- The **"TaskFlow - Uygulama İzleme"** dashboard is loaded automatically.
+- The **"TaskFlow - Uygulama İzleme | Furkan Delen (20222022401)"** dashboard is loaded automatically.
 
 No manual setup is needed. The dashboard has 11 panels in 4 sections (panel titles are in Turkish):
 
@@ -307,6 +307,7 @@ docker run -p 3000:3000 ghcr.io/furkandelen/taskflow:latest
 | Variable | Default | Description |
 |---|---|---|
 | `DB_PATH` | `taskflow.db` (`/app/data/taskflow.db` in the Docker image) | Path to the SQLite database file. Tests use `:memory:` |
+| `LOG_LEVEL` | `info` | Lowest log level that is written: `debug`, `info`, `warn`, `error` or `silent`. Tests use `silent` |
 
 The app always listens on port **3000**.
 
