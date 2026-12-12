@@ -1,5 +1,6 @@
 # Grafana açılırken bu dosyayı okur ve Prometheus'u
 # otomatik olarak veri kaynağı (data source) ekler.
+# (Loki veri kaynağı: loki.yml)
 apiVersion: 1
 
 datasources:

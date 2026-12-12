@@ -1,0 +1,35 @@
+# Grafana Loki ayarları: tek container'da çalışan, verileri diskte
+# tutan basit (single binary) kurulum.
+
+# Kullanıcı girişi yok (sadece yerel demo için)
+auth_enabled: false
+
+server:
+  http_listen_port: 3100      # Alloy log'ları buraya gönderir, Grafana buradan okur
+
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /loki          # Tüm veriler bu klasörde (docker volume: loki-data)
+  storage:
+    filesystem:               # Log'ları yerel diske yaz (bulut depolama yok)
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+  replication_factor: 1       # Tek kopya: tek makinede çalışıyoruz
+  ring:
+    kvstore:
+      store: inmemory
+
+# Log'ların diskte nasıl indeksleneceği (Loki 3 için önerilen ayar)
+schema_config:
+  configs:
+    - from: 2024-01-01
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+# Loki'nin Grafana Labs'e kullanım istatistiği göndermesini kapat
+analytics:
+  reporting_enabled: false

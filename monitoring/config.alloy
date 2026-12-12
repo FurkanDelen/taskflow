@@ -1,0 +1,65 @@
+// Grafana Alloy ayarları
+//
+// Alloy, TaskFlow container'ının log'larını Docker'dan okur,
+// JSON içindeki "level" alanını etiket yapar ve Loki'ye gönderir.
+//
+// Akış: Docker -> discovery.docker -> discovery.relabel
+//       -> loki.source.docker -> loki.process -> loki.write -> Loki
+
+// 1) Docker'daki container'ları bul
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+// 2) Sadece TaskFlow uygulamasını seç ve etiketleri hazırla
+discovery.relabel "taskflow" {
+  targets = discovery.docker.containers.targets
+
+  // Adı "taskflow-app" olmayan container'ları at
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/taskflow-app"
+    action        = "keep"
+  }
+
+  // container="taskflow-app" etiketi ekle (baştaki "/" olmadan)
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+
+  // service="taskflow" etiketi ekle
+  rule {
+    target_label = "service"
+    replacement  = "taskflow"
+  }
+}
+
+// 3) Seçilen container'ın log'larını oku
+loki.source.docker "taskflow" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.taskflow.output
+  forward_to = [loki.process.taskflow.receiver]
+}
+
+// 4) JSON log satırından "level" alanını çıkar ve etiket yap
+//    Böylece Grafana'da {level="error"} ile filtrelenebilir
+loki.process "taskflow" {
+  stage.json {
+    expressions = { level = "level" }
+  }
+
+  stage.labels {
+    values = { level = "" }
+  }
+
+  forward_to = [loki.write.local.receiver]
+}
+
+// 5) Log'ları Loki'ye gönder
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

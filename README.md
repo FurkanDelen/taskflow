@@ -8,7 +8,8 @@ It was built as the **ESOF401 Final Project** and demonstrates the following end
 - A REST API with **Express + SQLite**
 - Automated tests with **Jest + Supertest**
 - Metrics collection with **Prometheus**
-- A ready-made monitoring dashboard in **Grafana**
+- A ready-made monitoring dashboard and alert rules in **Grafana / Prometheus**
+- Structured JSON logs collected by **Grafana Alloy** into **Grafana Loki** (bonus 4th tool)
 - One-command startup with **Docker / Docker Compose**
 - CI with **GitHub Actions**: test → build Docker image → smoke test → package to GHCR
 
@@ -24,9 +25,10 @@ It was built as the **ESOF401 Final Project** and demonstrates the following end
 6. [API endpoints](#api-endpoints)
 7. [Tests](#tests)
 8. [Monitoring with Prometheus and Grafana](#monitoring-with-prometheus-and-grafana)
-9. [CI/CD: GitHub Actions](#cicd-github-actions)
-10. [Environment variables](#environment-variables)
-11. [Troubleshooting](#troubleshooting)
+9. [Logging with Loki (bonus)](#logging-with-loki-bonus)
+10. [CI/CD: GitHub Actions](#cicd-github-actions)
+11. [Environment variables](#environment-variables)
+12. [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -39,6 +41,7 @@ It was built as the **ESOF401 Final Project** and demonstrates the following end
 | Database | SQLite (`better-sqlite3`) |
 | Metrics | `prom-client` + Prometheus 3.17 |
 | Visualization | Grafana 13.4 |
+| Logging | Structured JSON logs, Grafana Loki 3.7, Grafana Alloy 1.22 |
 | Tests | Jest + Supertest |
 | Containers | Docker (multi-stage build, non-root user, health check), Docker Compose |
 | CI | GitHub Actions, GitHub Container Registry (GHCR) |
@@ -52,12 +55,17 @@ flowchart LR
     U[User / curl] -->|HTTP :3000| A[TaskFlow API<br/>Express]
     A -->|reads / writes| D[(SQLite<br/>data/taskflow.db)]
     P[Prometheus :9090] -->|every 5 s<br/>GET /metrics| A
-    G[Grafana :3001] -->|PromQL queries| P
+    A -->|JSON logs<br/>stdout| DK[Docker]
+    AL[Grafana Alloy] -->|reads container logs| DK
+    AL -->|push| L[Loki :3100]
+    G[Grafana :3001] -->|PromQL| P
+    G -->|LogQL| L
 ```
 
-- The **TaskFlow API** counts every HTTP request, measures its duration and exposes the results at `/metrics`.
-- **Prometheus** reads (scrapes) `/metrics` every 5 seconds and stores the data.
-- **Grafana** turns the data in Prometheus into charts. The data source and the dashboard are loaded automatically (provisioning).
+- The **TaskFlow API** counts every HTTP request, measures its duration and exposes the results at `/metrics`. It also writes one **JSON log line** per event to stdout.
+- **Prometheus** reads (scrapes) `/metrics` every 5 seconds, stores the data and evaluates the alert rules.
+- **Grafana Alloy** reads the app container's logs from Docker, turns the JSON `level` field into a label and pushes the logs to **Loki**.
+- **Grafana** shows metrics (from Prometheus) and logs (from Loki) on one dashboard. The data sources and the dashboard are loaded automatically (provisioning).
 
 ---
 
@@ -65,17 +73,22 @@ flowchart LR
 
 ```text
 taskflow/
-├── app.js                     # Express API, SQLite connection, Prometheus metrics
-├── app.test.js                # Jest + Supertest tests (26 tests)
+├── app.js                     # Express API, SQLite connection, Prometheus metrics, logs
+├── logger.js                  # Small structured JSON logger
+├── app.test.js                # Jest + Supertest API tests
+├── logger.test.js             # Logger tests
 ├── package.json
 ├── Dockerfile                 # Multi-stage application image
-├── docker-compose.yml         # App + Prometheus + Grafana
+├── docker-compose.yml         # App + Prometheus + Grafana + Loki + Alloy
 ├── monitoring/
 │   ├── prometheus.yml         # Prometheus scrape configuration
 │   ├── alert-rules.yml        # Prometheus alert rules
+│   ├── loki-config.yml        # Loki configuration
+│   ├── config.alloy           # Alloy: collect container logs and send them to Loki
 │   └── grafana/
 │       ├── provisioning/
 │       │   ├── datasources/prometheus.yml   # Prometheus data source
+│       │   ├── datasources/loki.yml         # Loki data source
 │       │   └── dashboards/dashboards.yml    # Dashboard provider
 │       └── dashboards/taskflow.json         # Ready-made dashboard
 ├── data/                      # SQLite database, mounted into the container (contents not committed)
@@ -94,13 +107,15 @@ cd taskflow
 docker compose up -d --build
 ```
 
-This starts three services together:
+This starts five services together:
 
 | Service | URL | Notes |
 |---|---|---|
 | TaskFlow API | http://localhost:3000/health | REST API |
 | Prometheus | http://localhost:9090/targets | The `taskflow` target should be **UP** |
 | Grafana | http://localhost:3001 | User: `admin`, password: `admin` (you are asked to change it on first login) |
+| Loki | http://localhost:3100/ready | Log storage; returns `ready` when it is up |
+| Alloy | http://localhost:12345 | Log collector UI (shows the log pipeline) |
 
 To open the dashboard in Grafana: **Dashboards → TaskFlow → TaskFlow - Uygulama İzleme | Furkan Delen (20222022401)** ("Application Monitoring").
 
@@ -108,7 +123,7 @@ To stop:
 
 ```bash
 docker compose down        # Stops the containers, data is kept
-docker compose down -v     # Also deletes the Grafana data (volume)
+docker compose down -v     # Also deletes the Grafana and Loki data (volumes)
 ```
 
 > Task data is stored in `./data/taskflow.db`, so it is not lost when the container is removed.
@@ -120,7 +135,8 @@ The [`Dockerfile`](Dockerfile) follows common best practices:
 - **Multi-stage build:** the build tools needed to compile `better-sqlite3` (`python3`, `make`, `g++`) are only used in the first stage and are not included in the final image. This keeps the image at about **380 MB** instead of about 980 MB.
 - **Non-root user:** the app runs as the unprivileged `node` user instead of `root`.
 - **Health check:** Docker calls `/health` every 15 seconds. `docker compose ps` shows the app as `healthy` or `unhealthy`.
-- **Pinned versions:** Prometheus (`v3.17.0`) and Grafana (`13.4.0`) use fixed versions instead of `latest`, so a future release cannot silently break the setup.
+- **Pinned versions:** Prometheus (`v3.17.0`), Grafana (`13.4.0`), Loki (`3.7.11`) and Alloy (`v1.22.1`) use fixed versions instead of `latest`, so a future release cannot silently break the setup.
+- **Graceful shutdown:** on `docker stop` the app logs `Shutting down`, closes the database and exits cleanly.
 
 ---
 
@@ -209,9 +225,10 @@ Invoke-RestMethod -Method Delete -Uri http://localhost:3000/api/tasks/1
 npm test
 ```
 
-- There are **26 tests** covering creating, listing, counting, updating and deleting tasks, error cases (400 / 404), malformed JSON and the `/metrics` output.
+- There are **32 tests** covering creating, listing, counting, updating and deleting tasks, error cases (400 / 404), malformed JSON, the `/metrics` output and the JSON logger.
 - The tests use an **in-memory SQLite** database (`DB_PATH=":memory:"`), so nothing is written to the real `taskflow.db` file.
 - The tests send HTTP requests with **Supertest**, so there is no need to start the server separately.
+- Logs are turned off during tests (`LOG_LEVEL=silent`); the log tests turn them on temporarily and check the JSON output.
 
 ---
 
@@ -264,10 +281,10 @@ To see `TaskFlowDown` fire, stop the app with `docker compose stop taskflow`, wa
 
 On startup Grafana reads the `monitoring/grafana/provisioning` folder, so:
 
-- The **Prometheus data source** is added automatically (`http://prometheus:9090`).
+- The **Prometheus** and **Loki** data sources are added automatically (`http://prometheus:9090`, `http://loki:3100`).
 - The **"TaskFlow - Uygulama İzleme | Furkan Delen (20222022401)"** dashboard is loaded automatically.
 
-No manual setup is needed. The dashboard has 12 panels in 4 sections (panel titles are in Turkish):
+No manual setup is needed. The dashboard has 15 panels in 5 sections (panel titles are in Turkish):
 
 | Section | Panels |
 |---|---|
@@ -275,8 +292,66 @@ No manual setup is needed. The dashboard has 12 panels in 4 sections (panel titl
 | HTTP traffic | Request rate by route, requests by status code |
 | Response time | p50 / p95 / p99 response time, average response time by route |
 | Node.js process | Memory usage, CPU usage, event loop lag |
+| Logs (Loki) | Log lines per minute by level, error logs, all logs filtered by the **"Log seviyesi"** (log level) selector and the **"Ara"** (search) box at the top |
 
 > If you change the dashboard in the Grafana UI, the change only stays in that Grafana instance. To make it permanent, export the dashboard as JSON and save it to `monitoring/grafana/dashboards/taskflow.json`.
+
+---
+
+## Logging with Loki (bonus)
+
+### Log format
+
+The app writes **one JSON object per line** to stdout ([`logger.js`](logger.js)). Every line has the same base fields, so logs can be searched and filtered by field:
+
+```json
+{"time":"2026-12-12T12:22:01.561Z","level":"warn","service":"taskflow","student_id":"20222022401","message":"Task update failed: task not found","taskId":"999999"}
+```
+
+| Level | Used for |
+|---|---|
+| `info` | App started, database ready, task created / updated / deleted, successful requests |
+| `warn` | Invalid input, task not found, malformed JSON, every 4xx response |
+| `error` | Unexpected server errors, every 5xx response |
+| `debug` | `/health` requests (hidden by default, because Docker calls `/health` every 15 seconds) |
+
+Every HTTP request is also logged with `method`, `path`, `route`, `status` and `duration_ms`.
+
+### How logs reach Loki
+
+1. Docker stores everything the app writes to stdout as container logs.
+2. **Grafana Alloy** ([`monitoring/config.alloy`](monitoring/config.alloy)) finds the `taskflow-app` container through the Docker socket and reads its logs.
+3. Alloy parses each JSON line, turns the `level` field into a label and adds `service="taskflow"` and `container="taskflow-app"` labels.
+4. Alloy pushes the logs to **Loki** ([`monitoring/loki-config.yml`](monitoring/loki-config.yml)), which stores them in the `loki-data` volume.
+5. Grafana queries Loki with **LogQL**.
+
+> Alloy needs read access to `/var/run/docker.sock` to read container logs. This is fine for a local demo, but in production you would restrict this access.
+
+### Searching and filtering logs
+
+On the dashboard, use the **"Log seviyesi"** (log level) selector to show only some levels and the **"Ara"** (search) box to search in the log text.
+
+You can also use **Grafana → Explore → Loki** with LogQL queries like these:
+
+```logql
+# All TaskFlow logs
+{service="taskflow"}
+
+# Filter by log level: only errors
+{service="taskflow", level="error"}
+
+# Warnings and errors
+{service="taskflow", level=~"warn|error"}
+
+# Search: logs that contain "not found"
+{service="taskflow"} |= "not found"
+
+# Parse the JSON and filter by a field: requests slower than 100 ms
+{service="taskflow"} | json | duration_ms > 100
+
+# Number of log lines per level in the last 5 minutes
+sum by (level) (count_over_time({service="taskflow"}[5m]))
+```
 
 ---
 
@@ -332,6 +407,7 @@ The app always listens on port **3000**.
 |---|---|
 | `port is already allocated` | Another program is using port 3000, 3001 or 9090. Close it, or change the left-hand port number in `docker-compose.yml`. |
 | The Grafana dashboard is empty | Send a few requests (for example, open `http://localhost:3000/api/tasks` a few times). Metrics only appear after requests arrive. |
+| No logs in the Loki panels | Check that `taskflow-loki` and `taskflow-alloy` are running (`docker compose ps`) and open http://localhost:12345 to see whether Alloy found the `taskflow-app` container. |
 | The Prometheus target is DOWN | Run `docker compose ps` and check that the `taskflow-app` container is running. |
 | Code changes do not show up in Docker | Rebuild the image: `docker compose up -d --build` |
 | `SQLITE_CANTOPEN` / permission error on Linux | The app runs as the `node` user (UID 1000) and must be able to write to `./data`. Give that user ownership: `sudo chown -R 1000:1000 data` |

@@ -1,0 +1,10 @@
+# Grafana açılırken Loki'yi otomatik olarak log veri kaynağı ekler.
+apiVersion: 1
+
+datasources:
+  - name: Loki
+    uid: loki                # Dashboard bu sabit kimlikle veri kaynağını bulur
+    type: loki
+    access: proxy            # İstekleri Grafana sunucusu yapar
+    url: http://loki:3100    # docker-compose içindeki servis adı
+    editable: false

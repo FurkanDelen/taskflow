@@ -39,7 +39,40 @@ services:
       - ./monitoring/grafana/dashboards:/etc/grafana/dashboards:ro
     depends_on:
       - prometheus
+      - loki
+    restart: unless-stopped
+
+  # Log deposu: log'ları saklar, Grafana buradan arar
+  loki:
+    image: grafana/loki:3.7.11
+    container_name: taskflow-loki
+    command: -config.file=/etc/loki/loki-config.yml
+    ports:
+      - "3100:3100"
+    volumes:
+      - ./monitoring/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - loki-data:/loki
+    restart: unless-stopped
+
+  # Log toplayıcı: taskflow-app container'ının log'larını Loki'ye gönderir
+  alloy:
+    image: grafana/alloy:v1.22.1
+    container_name: taskflow-alloy
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345   # Alloy'un kendi arayüzü
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    ports:
+      - "12345:12345"
+    volumes:
+      - ./monitoring/config.alloy:/etc/alloy/config.alloy:ro
+      # Container log'larını okuyabilmek için Docker'a erişim
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      - loki
     restart: unless-stopped
 
 volumes:
   grafana-data:
+  loki-data:
