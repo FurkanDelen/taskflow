@@ -271,7 +271,7 @@ It sends about 5 requests per second to http://localhost:3000 (change it with `-
 | ~10% | `/api/simulate-error` (500) | `error` logs, 5xx error rate, `TaskFlowHighErrorRate` alert |
 | ~7% | `/api/simulate-slow?ms=1500` | p95 / p99 response time, `TaskFlowSlowResponses` alert |
 
-When it finishes, it deletes the tasks it created and prints how many responses it got per status code. After about 1-2 minutes of traffic, `TaskFlowHighErrorRate` and `TaskFlowSlowResponses` become **FIRING** at http://localhost:9090/alerts; they return to normal a few minutes after the traffic stops.
+When it finishes, it deletes the tasks it created and prints how many responses it got per status code. About 2-3 minutes after the traffic starts, `TaskFlowHighErrorRate` and `TaskFlowSlowResponses` are **FIRING** at http://localhost:9090/alerts; they return to normal a few minutes after the traffic stops.
 
 > The generator needs Node.js on your computer. If you only have Docker, run it in a container instead:
 >
