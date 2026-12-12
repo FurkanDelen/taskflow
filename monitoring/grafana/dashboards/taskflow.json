@@ -51,7 +51,7 @@
       "gridPos": {
         "x": 0,
         "y": 1,
-        "w": 6,
+        "w": 4,
         "h": 4
       },
       "targets": [
@@ -130,9 +130,9 @@
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 6,
+        "x": 4,
         "y": 1,
-        "w": 6,
+        "w": 5,
         "h": 4
       },
       "targets": [
@@ -193,9 +193,9 @@
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 12,
+        "x": 9,
         "y": 1,
-        "w": 6,
+        "w": 5,
         "h": 4
       },
       "targets": [
@@ -256,9 +256,9 @@
         "uid": "prometheus"
       },
       "gridPos": {
-        "x": 18,
+        "x": 14,
         "y": 1,
-        "w": 6,
+        "w": 5,
         "h": 4
       },
       "targets": [
@@ -319,6 +319,73 @@
     },
     {
       "id": 6,
+      "type": "stat",
+      "title": "Aktif alarmlar",
+      "description": "Şu an FIRING durumundaki Prometheus alarmlarının sayısı (alert-rules.yml). Ayrıntı: http://localhost:9090/alerts",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 19,
+        "y": 1,
+        "w": 5,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "count(ALERTS{alertstate=\"firing\"}) or vector(0)",
+          "legendFormat": "__auto",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "noValue": "0",
+          "mappings": [],
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 7,
       "type": "row",
       "title": "HTTP trafiği",
       "collapsed": false,
@@ -331,7 +398,7 @@
       "panels": []
     },
     {
-      "id": 7,
+      "id": 8,
       "type": "timeseries",
       "title": "Route'a göre istek hızı",
       "description": "Her endpoint'e saniyede kaç istek geldiği",
@@ -387,7 +454,7 @@
       }
     },
     {
-      "id": 8,
+      "id": 9,
       "type": "timeseries",
       "title": "Durum koduna göre istekler",
       "description": "200, 201, 400, 404, 500 gibi cevap kodlarının saniyelik dağılımı",
@@ -443,7 +510,7 @@
       }
     },
     {
-      "id": 9,
+      "id": 10,
       "type": "row",
       "title": "Cevap süresi",
       "collapsed": false,
@@ -456,7 +523,7 @@
       "panels": []
     },
     {
-      "id": 10,
+      "id": 11,
       "type": "timeseries",
       "title": "Cevap süresi (p50 / p95 / p99)",
       "description": "İsteklerin %50, %95 ve %99'u bu sürenin altında cevaplandı",
@@ -532,7 +599,7 @@
       }
     },
     {
-      "id": 11,
+      "id": 12,
       "type": "timeseries",
       "title": "Route'a göre ortalama cevap süresi",
       "description": "Her endpoint'in ortalama cevap süresi (son 5 dakika)",
@@ -588,7 +655,7 @@
       }
     },
     {
-      "id": 12,
+      "id": 13,
       "type": "row",
       "title": "Node.js süreci",
       "collapsed": false,
@@ -601,7 +668,7 @@
       "panels": []
     },
     {
-      "id": 13,
+      "id": 14,
       "type": "timeseries",
       "title": "Bellek kullanımı",
       "description": "Uygulamanın kullandığı toplam bellek (RSS) ve JavaScript heap",
@@ -667,7 +734,7 @@
       }
     },
     {
-      "id": 14,
+      "id": 15,
       "type": "timeseries",
       "title": "CPU kullanımı",
       "description": "Uygulamanın kullandığı işlemci oranı (1 çekirdek = %100)",
@@ -723,7 +790,7 @@
       }
     },
     {
-      "id": 15,
+      "id": 16,
       "type": "timeseries",
       "title": "Event loop gecikmesi",
       "description": "Node.js event loop'unun ne kadar geciktiği; yüksekse uygulama yavaşlıyor demektir",

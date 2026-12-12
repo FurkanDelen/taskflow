@@ -72,6 +72,7 @@ taskflow/
 ├── docker-compose.yml         # App + Prometheus + Grafana
 ├── monitoring/
 │   ├── prometheus.yml         # Prometheus scrape configuration
+│   ├── alert-rules.yml        # Prometheus alert rules
 │   └── grafana/
 │       ├── provisioning/
 │       │   ├── datasources/prometheus.yml   # Prometheus data source
@@ -247,6 +248,18 @@ sum by (method, route) (rate(taskflow_http_requests_total[1m]))
 histogram_quantile(0.95, sum by (le) (rate(taskflow_http_request_duration_seconds_bucket[5m])))
 ```
 
+### Alert rules
+
+`monitoring/alert-rules.yml` defines three alerts. Prometheus evaluates them every 15 seconds; an alert becomes **FIRING** when its condition stays true for the `for` duration. You can see them at http://localhost:9090/alerts, and the **"Aktif alarmlar"** (active alerts) panel on the dashboard shows how many are firing.
+
+| Alert | Condition | For | Severity |
+|---|---|---|---|
+| `TaskFlowDown` | Prometheus cannot scrape the app (`up == 0`) | 30 s | critical |
+| `TaskFlowHighErrorRate` | More than 5% of requests end with a 5xx error | 1 min | warning |
+| `TaskFlowSlowResponses` | p95 response time is above 500 ms | 2 min | warning |
+
+To see `TaskFlowDown` fire, stop the app with `docker compose stop taskflow`, wait about a minute and open http://localhost:9090/alerts. Start it again with `docker compose start taskflow`.
+
 ### Grafana dashboard
 
 On startup Grafana reads the `monitoring/grafana/provisioning` folder, so:
@@ -254,11 +267,11 @@ On startup Grafana reads the `monitoring/grafana/provisioning` folder, so:
 - The **Prometheus data source** is added automatically (`http://prometheus:9090`).
 - The **"TaskFlow - Uygulama İzleme | Furkan Delen (20222022401)"** dashboard is loaded automatically.
 
-No manual setup is needed. The dashboard has 11 panels in 4 sections (panel titles are in Turkish):
+No manual setup is needed. The dashboard has 12 panels in 4 sections (panel titles are in Turkish):
 
 | Section | Panels |
 |---|---|
-| General status | App status (UP/DOWN), request rate, requests in the last 15 minutes, 5xx error rate |
+| General status | App status (UP/DOWN), request rate, requests in the last 15 minutes, 5xx error rate, active alerts |
 | HTTP traffic | Request rate by route, requests by status code |
 | Response time | p50 / p95 / p99 response time, average response time by route |
 | Node.js process | Memory usage, CPU usage, event loop lag |

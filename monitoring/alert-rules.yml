@@ -1,0 +1,47 @@
+# Prometheus alert (alarm) kuralları
+#
+# Prometheus bu kuralları düzenli olarak hesaplar. Bir kuralın "expr"
+# ifadesi "for" süresi boyunca doğru kalırsa alarm FIRING (aktif) olur.
+# Alarmlar http://localhost:9090/alerts adresinde görünür.
+
+groups:
+  - name: taskflow-alerts
+    rules:
+      # 1) Uygulama kapandı: Prometheus /metrics adresine ulaşamıyor
+      - alert: TaskFlowDown
+        expr: up{job="taskflow"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "TaskFlow is down"
+          description: "Prometheus could not scrape {{ $labels.instance }} for more than 30 seconds."
+
+      # 2) Yüksek hata oranı: son 1 dakikadaki isteklerin %5'inden
+      #    fazlası sunucu hatası (5xx) ile bitti
+      - alert: TaskFlowHighErrorRate
+        expr: |
+          sum(rate(taskflow_http_requests_total{status_code=~"5.."}[1m]))
+            /
+          sum(rate(taskflow_http_requests_total[1m]))
+            > 0.05
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "TaskFlow 5xx error rate is above 5%"
+          description: "{{ $value | humanizePercentage }} of requests failed with a 5xx error in the last minute."
+
+      # 3) Yavaş cevaplar: p95 cevap süresi 500 ms'yi geçti
+      #    (yani isteklerin en yavaş %5'i 500 ms'den uzun sürüyor)
+      - alert: TaskFlowSlowResponses
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(taskflow_http_request_duration_seconds_bucket[5m]))
+          ) > 0.5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "TaskFlow p95 response time is above 500 ms"
+          description: "The p95 response time over the last 5 minutes is {{ $value | humanizeDuration }}."

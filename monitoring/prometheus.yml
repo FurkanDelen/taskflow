@@ -1,6 +1,11 @@
 
 global:
-  scrape_interval: 5s
+  scrape_interval: 5s        # /metrics adresini 5 saniyede bir oku
+  evaluation_interval: 15s   # Alert kurallarını 15 saniyede bir hesapla
+
+# Alert kurallarının bulunduğu dosya (docker-compose.yml ile bağlanır)
+rule_files:
+  - /etc/prometheus/alert-rules.yml
 
 scrape_configs:
   - job_name: "taskflow"

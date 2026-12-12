@@ -18,7 +18,9 @@ services:
     ports:
       - "9090:9090"
     volumes:
-      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      # Alert kuralları
+      - ./monitoring/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
     depends_on:
       - taskflow
     restart: unless-stopped
