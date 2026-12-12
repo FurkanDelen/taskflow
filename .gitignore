@@ -1,5 +1,8 @@
 node_modules/
-data/
+# data klasörünün içeriği git'e girmez, ama klasörün kendisi
+# (.gitkeep sayesinde) repoda bulunur
+data/*
+!data/.gitkeep
 *.db
 .env
 npm-debug.log

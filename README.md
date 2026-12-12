@@ -37,10 +37,10 @@ It was built as the **ESOF401 Final Project** and demonstrates the following end
 | Runtime | Node.js 24 |
 | Web framework | Express 5 |
 | Database | SQLite (`better-sqlite3`) |
-| Metrics | `prom-client` + Prometheus |
-| Visualization | Grafana |
+| Metrics | `prom-client` + Prometheus 3.17 |
+| Visualization | Grafana 13.4 |
 | Tests | Jest + Supertest |
-| Containers | Docker, Docker Compose |
+| Containers | Docker (multi-stage build, non-root user, health check), Docker Compose |
 | CI | GitHub Actions, GitHub Container Registry (GHCR) |
 
 ---
@@ -68,7 +68,7 @@ taskflow/
 ├── app.js                     # Express API, SQLite connection, Prometheus metrics
 ├── app.test.js                # Jest + Supertest tests (26 tests)
 ├── package.json
-├── Dockerfile                 # Application image
+├── Dockerfile                 # Multi-stage application image
 ├── docker-compose.yml         # App + Prometheus + Grafana
 ├── monitoring/
 │   ├── prometheus.yml         # Prometheus scrape configuration
@@ -77,7 +77,7 @@ taskflow/
 │       │   ├── datasources/prometheus.yml   # Prometheus data source
 │       │   └── dashboards/dashboards.yml    # Dashboard provider
 │       └── dashboards/taskflow.json         # Ready-made dashboard
-├── data/                      # SQLite database (Docker volume, not committed to git)
+├── data/                      # SQLite database, mounted into the container (contents not committed)
 └── .github/workflows/ci.yml   # CI pipeline
 ```
 
@@ -111,6 +111,15 @@ docker compose down -v     # Also deletes the Grafana data (volume)
 ```
 
 > Task data is stored in `./data/taskflow.db`, so it is not lost when the container is removed.
+
+### About the Docker image
+
+The [`Dockerfile`](Dockerfile) follows common best practices:
+
+- **Multi-stage build:** the build tools needed to compile `better-sqlite3` (`python3`, `make`, `g++`) are only used in the first stage and are not included in the final image. This keeps the image at about **380 MB** instead of about 980 MB.
+- **Non-root user:** the app runs as the unprivileged `node` user instead of `root`.
+- **Health check:** Docker calls `/health` every 15 seconds. `docker compose ps` shows the app as `healthy` or `unhealthy`.
+- **Pinned versions:** Prometheus (`v3.17.0`) and Grafana (`13.4.0`) use fixed versions instead of `latest`, so a future release cannot silently break the setup.
 
 ---
 
@@ -297,7 +306,7 @@ docker run -p 3000:3000 ghcr.io/furkandelen/taskflow:latest
 
 | Variable | Default | Description |
 |---|---|---|
-| `DB_PATH` | `taskflow.db` | Path to the SQLite database file. `/app/data/taskflow.db` in Docker Compose, `:memory:` in tests |
+| `DB_PATH` | `taskflow.db` (`/app/data/taskflow.db` in the Docker image) | Path to the SQLite database file. Tests use `:memory:` |
 
 The app always listens on port **3000**.
 
@@ -311,6 +320,7 @@ The app always listens on port **3000**.
 | The Grafana dashboard is empty | Send a few requests (for example, open `http://localhost:3000/api/tasks` a few times). Metrics only appear after requests arrive. |
 | The Prometheus target is DOWN | Run `docker compose ps` and check that the `taskflow-app` container is running. |
 | Code changes do not show up in Docker | Rebuild the image: `docker compose up -d --build` |
+| `SQLITE_CANTOPEN` / permission error on Linux | The app runs as the `node` user (UID 1000) and must be able to write to `./data`. Give that user ownership: `sudo chown -R 1000:1000 data` |
 
 ---
 

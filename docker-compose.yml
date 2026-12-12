@@ -12,7 +12,8 @@ services:
     restart: unless-stopped
 
   prometheus:
-    image: prom/prometheus:latest
+    # Sürüm sabit: "latest" ileride habersiz değişip projeyi bozabilir
+    image: prom/prometheus:v3.17.0
     container_name: taskflow-prometheus
     ports:
       - "9090:9090"
@@ -23,7 +24,7 @@ services:
     restart: unless-stopped
 
   grafana:
-    image: grafana/grafana:latest
+    image: grafana/grafana:13.4.0
     container_name: taskflow-grafana
     ports:
       - "3001:3000"
