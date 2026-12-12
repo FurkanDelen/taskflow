@@ -11,7 +11,7 @@ It was built as the **ESOF401 Final Project** and demonstrates the following end
 - A ready-made monitoring dashboard and alert rules in **Grafana / Prometheus**
 - Structured JSON logs collected by **Grafana Alloy** into **Grafana Loki** (bonus 4th tool)
 - One-command startup with **Docker / Docker Compose**
-- CI with **GitHub Actions**: test → build Docker image → smoke test → package to GHCR
+- CI/CD with **GitHub Actions**: build → test → package (Docker image, smoke test, push to GHCR)
 
 ---
 
@@ -393,20 +393,24 @@ sum by (level) (count_over_time({service="taskflow"}[5m]))
 
 ## CI/CD: GitHub Actions
 
-Pipeline file: [`.github/workflows/ci.yml`](.github/workflows/ci.yml). It runs on every push to `main` and on every pull request targeting `main`.
+Pipeline file: [`.github/workflows/ci.yml`](.github/workflows/ci.yml). It runs on every push to `main`, on every pull request targeting `main`, and manually from the **Actions** tab (**Run workflow**).
 
 ```mermaid
 flowchart LR
-    A[Push / PR] --> B[test<br/>npm ci + npm test]
-    B -->|on success| C[docker<br/>build image]
-    C --> D[Smoke test<br/>/health + /metrics]
-    D -->|push to main only| E[Push to GHCR<br/>latest + sha-xxxxxxx]
+    A[Push / PR /<br/>manual run] --> B[build<br/>npm ci + syntax check]
+    B -->|on success| C[test<br/>npm test]
+    C -->|on success| D[package<br/>build Docker image]
+    D --> E[Smoke test<br/>health, metrics,<br/>DB write, HEALTHCHECK]
+    E -->|main branch only| F[Push to GHCR<br/>latest + sha-xxxxxxx]
 ```
 
-| Job | Steps |
+The pipeline has three stages (jobs). Each one starts only if the previous one succeeded:
+
+| Stage | Steps |
 |---|---|
-| `test` | Check out code → set up Node.js 24 → `npm ci` → `npm test` |
-| `docker` | Starts only if `test` passes → build the Docker image → run the container and check `/health` and `/metrics` (smoke test) → **on pushes to `main` only**, push the image to GitHub Container Registry |
+| `build` | Check out code → set up Node.js 24 → `npm ci` → check that every JavaScript file compiles (`node --check`) |
+| `test` | Check out code → set up Node.js 24 → `npm ci` → `npm test` (36 tests) |
+| `package` | Build the Docker image → **smoke test**: start the container and check `/health`, `/metrics`, that a task can be created (201) and that the Docker `HEALTHCHECK` becomes `healthy` → **on the `main` branch only**, push the image to GitHub Container Registry |
 
 Published image tags:
 

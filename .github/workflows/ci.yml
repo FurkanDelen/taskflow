@@ -1,4 +1,7 @@
 
+# TaskFlow CI/CD pipeline
+# Aşamalar: build -> test -> package (Docker imajı + GHCR)
+
 name: TaskFlow CI
 
 on:
@@ -6,10 +9,36 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # Actions sekmesinden "Run workflow" ile elle de çalıştırılabilsin
+  workflow_dispatch:
 
 jobs:
-  # 1. iş: Bağımlılıkları kur ve testleri çalıştır
+  # 1. aşama: BUILD
+  # Bağımlılıkları kur ve kodun derlenebildiğini (sözdizimi hatası
+  # olmadığını) kontrol et
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Get project code
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check JavaScript syntax
+        run: node --check app.js && node --check logger.js && node --check scripts/generate-traffic.js
+
+  # 2. aşama: TEST
+  # Build başarılıysa Jest + Supertest testlerini çalıştır
   test:
+    needs: build
     runs-on: ubuntu-latest
 
     steps:
@@ -28,8 +57,9 @@ jobs:
       - name: Run tests
         run: npm test
 
-  # 2. iş: Testler geçerse Docker imajını oluştur, dene ve paketle
-  docker:
+  # 3. aşama: PACKAGE
+  # Testler geçerse Docker imajını oluştur, dene ve GHCR'a gönder
+  package:
     needs: test
     runs-on: ubuntu-latest
 
@@ -66,7 +96,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # Duman testi: container gerçekten açılıyor ve cevap veriyor mu?
+      # Duman testi: container gerçekten açılıyor ve çalışıyor mu?
       - name: Smoke test the container
         run: |
           docker run -d --name taskflow-ci -p 3000:3000 taskflow:ci
@@ -79,9 +109,27 @@ jobs:
             sleep 1
           done
 
+          # Sağlık kontrolü ve metrikler
           curl -sf http://localhost:3000/health | grep -q '"status":"OK"'
           curl -sf http://localhost:3000/metrics | grep -q "taskflow_http_requests_total"
-          echo "Container çalışıyor: /health ve /metrics cevap veriyor"
+
+          # Veritabanına yazılabiliyor mu? (görev ekle -> 201)
+          status=$(curl -s -o /dev/null -w "%{http_code}" -X POST \
+            -H "Content-Type: application/json" \
+            -d '{"title":"CI smoke test"}' http://localhost:3000/api/tasks)
+          test "$status" = "201"
+
+          # Docker HEALTHCHECK "healthy" oluyor mu? (en fazla 60 saniye)
+          for i in $(seq 1 30); do
+            health=$(docker inspect -f '{{.State.Health.Status}}' taskflow-ci)
+            if [ "$health" = "healthy" ]; then
+              break
+            fi
+            sleep 2
+          done
+          test "$health" = "healthy"
+
+          echo "Container çalışıyor: /health, /metrics, veritabanı yazma ve HEALTHCHECK başarılı"
 
       - name: Show container logs if something failed
         if: failure()
@@ -90,7 +138,7 @@ jobs:
       # Sadece main dalına push yapıldığında imajı GHCR'a gönder
       # (Pull request'lerde imaj sadece oluşturulup denenir, gönderilmez)
       - name: Log in to GitHub Container Registry
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
@@ -98,7 +146,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Push Docker image to GHCR
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: docker/build-push-action@v7
         with:
           context: .
