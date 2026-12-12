@@ -299,7 +299,7 @@ When it finishes, it deletes the tasks it created and prints how many responses 
 npm test
 ```
 
-- There are **32 tests** covering creating, listing, counting, updating and deleting tasks, error cases (400 / 404), malformed JSON, the `/metrics` output and the JSON logger.
+- There are **36 tests** covering creating, listing, counting, updating and deleting tasks, error cases (400 / 404), malformed JSON, the `/metrics` output and the JSON logger.
 - The tests use an **in-memory SQLite** database (`DB_PATH=":memory:"`), so nothing is written to the real `taskflow.db` file.
 - The tests send HTTP requests with **Supertest**, so there is no need to start the server separately.
 - Logs are turned off during tests (`LOG_LEVEL=silent`); the log tests turn them on temporarily and check the JSON output.
