@@ -55,21 +55,34 @@ The most important lines of every configuration file are explained in **[docs/CO
 ## Architecture
 
 ```mermaid
-flowchart LR
-    U[User / curl] -->|HTTP :3000| A[TaskFlow API<br/>Express]
-    A -->|reads / writes| D[(SQLite<br/>data/taskflow.db)]
-    P[Prometheus :9090] -->|every 5 s<br/>GET /metrics| A
-    A -->|JSON logs<br/>stdout| DK[Docker]
-    AL[Grafana Alloy] -->|reads container logs| DK
-    AL -->|push| L[Loki :3100]
-    G[Grafana :3001] -->|PromQL| P
-    G -->|LogQL| L
+flowchart TB
+    subgraph CODE["Code flow (CI/CD)"]
+        DEV[Developer] -->|git push| GH[GitHub repository]
+        GH --> B[GitHub Actions<br/>build]
+        B --> T[test]
+        T --> PK[package<br/>Docker image + smoke test]
+        PK -->|main branch| REG[(GHCR<br/>image registry)]
+    end
+
+    subgraph RUN["Runtime (Docker Compose)"]
+        U[User / traffic script] -->|HTTP :3000| A[TaskFlow API<br/>Express]
+        A -->|reads / writes| D[(SQLite<br/>data/taskflow.db)]
+        P[Prometheus :9090<br/>alert rules] -->|metrics: GET /metrics every 5 s| A
+        A -->|JSON logs on stdout| DK[Docker logs]
+        AL[Grafana Alloy] -->|reads| DK
+        AL -->|pushes logs| L[Loki :3100]
+        G[Grafana :3001<br/>dashboard] -->|PromQL| P
+        G -->|LogQL| L
+    end
+
+    GH -->|git clone +<br/>docker compose up --build| A
 ```
 
-- The **TaskFlow API** counts every HTTP request, measures its duration and exposes the results at `/metrics`. It also writes one **JSON log line** per event to stdout.
-- **Prometheus** reads (scrapes) `/metrics` every 5 seconds, stores the data and evaluates the alert rules.
-- **Grafana Alloy** reads the app container's logs from Docker, turns the JSON `level` field into a label and pushes the logs to **Loki**.
-- **Grafana** shows metrics (from Prometheus) and logs (from Loki) on one dashboard. The data sources and the dashboard are loaded automatically (provisioning).
+- **Code:** every push to `main` runs the GitHub Actions stages build → test → package; the tested image is published to GHCR. Locally, Docker Compose builds the image from the cloned repository.
+- **Metrics:** the app exposes `/metrics`; **Prometheus** scrapes it every 5 seconds, stores the data and evaluates the alert rules.
+- **Logs:** the app writes one JSON line per event; **Grafana Alloy** reads the container logs, turns `level` into a label and pushes them to **Loki**.
+- **Dashboard:** **Grafana** shows metrics and logs together. Data sources and dashboard are provisioned automatically.
+- **Traces:** tracing is not one of the chosen tools.
 
 ---
 
