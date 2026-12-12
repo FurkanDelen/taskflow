@@ -1,0 +1,13 @@
+# Grafana'ya dashboard JSON dosyalarını nerede bulacağını söyler.
+# Bu klasördeki her .json dosyası açılışta otomatik yüklenir.
+apiVersion: 1
+
+providers:
+  - name: TaskFlow
+    folder: TaskFlow          # Grafana'da görünecek klasör adı
+    type: file
+    disableDeletion: false
+    allowUiUpdates: true      # Arayüzden düzenlemeye izin ver (kalıcı değişiklik için JSON'u güncelleyin)
+    updateIntervalSeconds: 30
+    options:
+      path: /etc/grafana/dashboards

@@ -1,0 +1,14 @@
+# Grafana açılırken bu dosyayı okur ve Prometheus'u
+# otomatik olarak veri kaynağı (data source) ekler.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus          # Dashboard bu sabit kimlikle veri kaynağını bulur
+    type: prometheus
+    access: proxy            # İstekleri Grafana sunucusu yapar
+    url: http://prometheus:9090   # docker-compose içindeki servis adı
+    isDefault: true
+    editable: false
+    jsonData:
+      timeInterval: 5s       # prometheus.yml'deki scrape_interval ile aynı
