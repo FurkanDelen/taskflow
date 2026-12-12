@@ -1,6 +1,20 @@
 
+// Testler gerçek taskflow.db dosyasına yazmasın:
+// app.js yüklenmeden ÖNCE geçici, bellek-içi bir veritabanı seçiyoruz.
+// Test bitince bu veritabanı kendiliğinden yok olur.
+process.env.DB_PATH = ":memory:";
+
 const request = require("supertest");
 const app = require("./app");
+
+// Testlerde kullanmak için yeni bir görev oluşturan yardımcı fonksiyon
+async function createTask(title) {
+    const response = await request(app)
+        .post("/api/tasks")
+        .send({ title });
+
+    return response.body;
+}
 
 describe("TaskFlow API Tests", () => {
 
@@ -29,3 +43,235 @@ describe("TaskFlow API Tests", () => {
 
 });
 
+describe("Görev oluşturma ve listeleme", () => {
+
+    test("Yeni görev id almalı ve tamamlanmamış başlamalı", async () => {
+        const task = await createTask("Ödev yap");
+
+        expect(typeof task.id).toBe("number");
+        expect(task.completed).toBe(0);
+    });
+
+    test("Başlıktaki baştaki/sondaki boşluklar silinmeli", async () => {
+        const task = await createTask("   Boşluklu görev   ");
+
+        expect(task.title).toBe("Boşluklu görev");
+    });
+
+    test("Oluşturulan görev listede görünmeli", async () => {
+        const task = await createTask("Listede ara");
+
+        const response = await request(app).get("/api/tasks");
+        const ids = response.body.map((t) => t.id);
+
+        expect(ids).toContain(task.id);
+    });
+
+    test("GET /api/tasks/count görev sayısını doğru vermeli", async () => {
+        const before = await request(app).get("/api/tasks/count");
+        await createTask("Sayılacak görev");
+        const after = await request(app).get("/api/tasks/count");
+
+        expect(after.status).toBe(200);
+        expect(after.body.totalTasks).toBe(before.body.totalTasks + 1);
+    });
+
+    test("Boş başlık 400 vermeli", async () => {
+        const response = await request(app)
+            .post("/api/tasks")
+            .send({ title: "   " });
+
+        expect(response.status).toBe(400);
+        expect(response.body.error).toBe("Valid task title is required");
+    });
+
+    test("Başlık metin değilse 400 vermeli", async () => {
+        const response = await request(app)
+            .post("/api/tasks")
+            .send({ title: 123 });
+
+        expect(response.status).toBe(400);
+    });
+
+    test("Gövdesiz (body yok) istek çökmemeli, 400 vermeli", async () => {
+        const response = await request(app).post("/api/tasks");
+
+        expect(response.status).toBe(400);
+        expect(response.body.error).toBe("Valid task title is required");
+    });
+
+    test("Bozuk JSON 400 ve JSON hata mesajı vermeli", async () => {
+        const response = await request(app)
+            .post("/api/tasks")
+            .set("Content-Type", "application/json")
+            .send("{bozuk");
+
+        expect(response.status).toBe(400);
+        expect(response.body.error).toBe("Invalid JSON in request body");
+    });
+
+});
+
+describe("Görev güncelleme (PUT)", () => {
+
+    test("Başlık ve tamamlanma durumu güncellenebilmeli", async () => {
+        const task = await createTask("Eski başlık");
+
+        const response = await request(app)
+            .put(`/api/tasks/${task.id}`)
+            .send({ title: "Yeni başlık", completed: true });
+
+        expect(response.status).toBe(200);
+        expect(response.body.title).toBe("Yeni başlık");
+        expect(response.body.completed).toBe(1);
+    });
+
+    test("Sadece completed gönderilirse başlık değişmemeli", async () => {
+        const task = await createTask("Aynı kalacak");
+
+        const response = await request(app)
+            .put(`/api/tasks/${task.id}`)
+            .send({ completed: true });
+
+        expect(response.status).toBe(200);
+        expect(response.body.title).toBe("Aynı kalacak");
+        expect(response.body.completed).toBe(1);
+    });
+
+    test("Gövdesiz PUT çökmemeli, görevi aynen bırakmalı", async () => {
+        const task = await createTask("Dokunulmayacak");
+
+        const response = await request(app).put(`/api/tasks/${task.id}`);
+
+        expect(response.status).toBe(200);
+        expect(response.body.title).toBe("Dokunulmayacak");
+    });
+
+    test("completed true/false değilse 400 vermeli", async () => {
+        const task = await createTask("Durum testi");
+
+        const response = await request(app)
+            .put(`/api/tasks/${task.id}`)
+            .send({ completed: "evet" });
+
+        expect(response.status).toBe(400);
+        expect(response.body.error).toBe("Completed must be true or false");
+    });
+
+    test("Boş başlıkla güncelleme 400 vermeli", async () => {
+        const task = await createTask("Başlık testi");
+
+        const response = await request(app)
+            .put(`/api/tasks/${task.id}`)
+            .send({ title: "" });
+
+        expect(response.status).toBe(400);
+    });
+
+    test("Olmayan görev 404 vermeli", async () => {
+        const response = await request(app)
+            .put("/api/tasks/999999")
+            .send({ title: "Yok" });
+
+        expect(response.status).toBe(404);
+        expect(response.body.error).toBe("Task not found");
+    });
+
+});
+
+describe("Görev silme (DELETE)", () => {
+
+    test("Görev silinmeli ve listeden kaybolmalı", async () => {
+        const task = await createTask("Silinecek görev");
+
+        const response = await request(app).delete(`/api/tasks/${task.id}`);
+
+        expect(response.status).toBe(200);
+        expect(response.body.message).toBe("Task deleted successfully");
+
+        const list = await request(app).get("/api/tasks");
+        const ids = list.body.map((t) => t.id);
+
+        expect(ids).not.toContain(task.id);
+    });
+
+    test("Aynı görevi ikinci kez silmek 404 vermeli", async () => {
+        const task = await createTask("İki kez silinecek");
+
+        await request(app).delete(`/api/tasks/${task.id}`);
+        const response = await request(app).delete(`/api/tasks/${task.id}`);
+
+        expect(response.status).toBe(404);
+    });
+
+});
+
+describe("Bilinmeyen adresler", () => {
+
+    test("Olmayan bir adres JSON 404 vermeli", async () => {
+        const response = await request(app).get("/boyle-bir-adres-yok");
+
+        expect(response.status).toBe(404);
+        expect(response.body.error).toBe("Route not found");
+    });
+
+});
+
+describe("Prometheus metrikleri (/metrics)", () => {
+
+    test("/metrics Prometheus formatında cevap vermeli", async () => {
+        const response = await request(app).get("/metrics");
+
+        expect(response.status).toBe(200);
+        expect(response.headers["content-type"]).toContain("text/plain");
+    });
+
+    test("İstek sayacı ve süre metrikleri bulunmalı", async () => {
+        await request(app).get("/health");
+
+        const response = await request(app).get("/metrics");
+
+        expect(response.text).toContain("taskflow_http_requests_total");
+        expect(response.text).toContain(
+            "taskflow_http_request_duration_seconds"
+        );
+    });
+
+    test("İstekler doğru route etiketiyle sayılmalı", async () => {
+        await request(app).get("/api/tasks");
+
+        const response = await request(app).get("/metrics");
+
+        expect(response.text).toContain(
+            'taskflow_http_requests_total{method="GET",route="/api/tasks",status_code="200"}'
+        );
+    });
+
+    test("Bozuk JSON hataları da sayılmalı", async () => {
+        await request(app)
+            .post("/api/tasks")
+            .set("Content-Type", "application/json")
+            .send("{bozuk");
+
+        const response = await request(app).get("/metrics");
+
+        expect(response.text).toContain(
+            'taskflow_http_requests_total{method="POST",route="unmatched",status_code="400"}'
+        );
+    });
+
+    test("Hiçbir route etiketinde 'undefined' olmamalı", async () => {
+        const response = await request(app).get("/metrics");
+
+        expect(response.text).not.toContain('route="undefined');
+    });
+
+    test("/metrics isteğinin kendisi sayılmamalı", async () => {
+        await request(app).get("/metrics");
+
+        const response = await request(app).get("/metrics");
+
+        expect(response.text).not.toContain('route="/metrics"');
+    });
+
+});
